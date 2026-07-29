@@ -914,11 +914,32 @@ async function handleFile(file) {
 }
 
 // ── Canvas helpers ───────────────────────────────────────────
-function canvasFrom(img, scale) {
+
+// createImageBitmap with colorSpaceConversion:'none' prevents Chrome Android
+// from remapping wide-gamut (P3/AdobeRGB) camera photos into sRGB on draw,
+// which is what causes the washed-out / wrong color shift on mobile.
+async function canvasFrom(img, scale) {
+  const w = Math.max(1, Math.round(img.naturalWidth  * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
   const c = document.createElement('canvas');
-  c.width  = Math.max(1, Math.round(img.naturalWidth  * scale));
-  c.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  c.width  = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { colorSpace: 'srgb', willReadFrequently: false });
+  try {
+    // Ask the browser NOT to do any color space conversion while blitting.
+    // Supported in Chrome 90+ (including Chrome Android). Falls back gracefully.
+    const bmp = await createImageBitmap(img, {
+      colorSpaceConversion: 'none',
+      resizeWidth: w,
+      resizeHeight: h,
+      resizeQuality: 'high'
+    });
+    ctx.drawImage(bmp, 0, 0, w, h);
+    bmp.close();
+  } catch (_) {
+    // Fallback for browsers that don't support the options above
+    ctx.drawImage(img, 0, 0, w, h);
+  }
   return c;
 }
 
@@ -938,7 +959,7 @@ function hasTransparency(canvas) {
 
 // ── Compression engine ───────────────────────────────────────
 async function bestJpegAtScale(img, scale, targetBytes) {
-  const canvas = canvasFrom(img, scale);
+  const canvas = await canvasFrom(img, scale);
   let lo = 0.03, hi = 0.95, best = null;
   for (let i = 0; i < 9; i++) {
     const mid  = (lo + hi) / 2;
@@ -970,7 +991,7 @@ async function compressPngDownscale(img, targetBytes, onProgress) {
   let scale = 1.0;
   for (let i = 0; i < 14; i++) {
     onProgress(10 + (i / 14) * 75);
-    const canvas = canvasFrom(img, scale);
+    const canvas = await canvasFrom(img, scale);
     const blob   = await toBlob(canvas, 'image/png');
     if (blob.size <= targetBytes) return { blob, type: 'png', scale, width: canvas.width, height: canvas.height };
     scale *= 0.78;
@@ -1040,7 +1061,7 @@ async function runCompression(file, img) {
       : '';
   } else {
     // PNG — check transparency
-    const probe = canvasFrom(img, 1.0);
+    const probe = await canvasFrom(img, 1.0);
     const alpha = hasTransparency(probe);
     if (!alpha) {
       // Safe to convert to JPEG
