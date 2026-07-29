@@ -719,6 +719,8 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
       <!-- Footer note -->
       <p class="footer">
         Everything runs locally via the browser's <code>Canvas API</code>. JPEGs are compressed by binary-searching the optimal quality level, then downscaling if needed. PNGs without transparency are converted to JPEG for much better compression. PNGs with transparency are kept as PNG and downscaled to hit the target.
+        <br><br>
+        Your file never leaves your device. Nothing is uploaded to any server — the compression happens entirely inside your browser, so your photos stay private and safe.
       </p>
     </div>
 
@@ -915,57 +917,15 @@ async function handleFile(file) {
 
 // ── Canvas helpers ───────────────────────────────────────────
 
-// Root cause for mobile camera photos: Chrome Android applies the embedded
-// ICC color profile when decoding into an <img> element. By the time you call
-// drawImage(img, ...) the pixels are already tone-mapped. colorSpaceConversion:'none'
-// is ignored in this path. The fix: pass the raw File blob directly to
-// createImageBitmap — it never goes through the ICC decode pipeline.
-async function canvasFrom(source, scale) {
-  // source can be a File/Blob (preferred — bypasses ICC) or an HTMLImageElement (fallback)
-  const isBlob = source instanceof Blob;
-
-  // We need natural dimensions. For a Blob we don't have them yet, so get them
-  // from a quick createImageBitmap call (no color conversion) just for sizing.
-  let naturalW, naturalH;
-  if (isBlob) {
-    const probe = await createImageBitmap(source, { colorSpaceConversion: 'none' });
-    naturalW = probe.width;
-    naturalH = probe.height;
-    probe.close();
-  } else {
-    naturalW = source.naturalWidth;
-    naturalH = source.naturalHeight;
-  }
-
-  const w = Math.max(1, Math.round(naturalW * scale));
-  const h = Math.max(1, Math.round(naturalH * scale));
+// Always draw from the already-decoded <img> element.
+// No createImageBitmap, no colorSpaceConversion — avoids all Chrome Android
+// chroma-dropping bugs that were causing gray patches in compressed output.
+function canvasFrom(img, scale) {
+  const w = Math.max(1, Math.round(img.naturalWidth  * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
   const c = document.createElement('canvas');
-  c.width  = w;
-  c.height = h;
-
-  // Use display-p3 canvas to hold wide-gamut values without clipping
-  const colorSpace = (function() {
-    try {
-      const t = document.createElement('canvas');
-      const x = t.getContext('2d', { colorSpace: 'display-p3' });
-      return (x && x.getContextAttributes().colorSpace === 'display-p3') ? 'display-p3' : 'srgb';
-    } catch(_) { return 'srgb'; }
-  })();
-  const ctx = c.getContext('2d', { colorSpace, willReadFrequently: false });
-
-  try {
-    const bmp = await createImageBitmap(source, {
-      colorSpaceConversion: 'none',  // no ICC remapping
-      resizeWidth: w,
-      resizeHeight: h,
-      resizeQuality: 'high'
-    });
-    ctx.drawImage(bmp, 0, 0, w, h);
-    bmp.close();
-  } catch (_) {
-    // Last-resort fallback
-    ctx.drawImage(isBlob ? await createImageBitmap(source) : source, 0, 0, w, h);
-  }
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(img, 0, 0, w, h);
   return c;
 }
 
@@ -985,24 +945,26 @@ function hasTransparency(canvas) {
 
 // ── Compression engine ───────────────────────────────────────
 
+// Chrome Android's canvas JPEG encoder drops chroma (color) channels below
+// roughly quality 0.15, producing gray patches. Never go below this floor.
+const MIN_JPEG_QUALITY = 0.15;
+
 async function bestJpegAtScale(img, scale, targetBytes, originalFile) {
-  // At scale=1.0, try handing back the original bytes first
   if (scale >= 0.999 && originalFile && originalFile.size <= targetBytes) {
     return { blob: originalFile, quality: 1.0, canvas: { width: img.naturalWidth, height: img.naturalHeight } };
   }
-  // Pass the raw file blob to canvasFrom so ICC profile is never applied
-  const source = originalFile || img;
-  const canvas = await canvasFrom(source, scale);
-  let lo = 0.03, hi = 0.95, best = null;
+  const canvas = canvasFrom(img, scale);
+  let lo = MIN_JPEG_QUALITY, hi = 0.95, best = null;
   for (let i = 0; i < 9; i++) {
     const mid  = (lo + hi) / 2;
     const blob = await toBlob(canvas, 'image/jpeg', mid);
     if (blob.size <= targetBytes) { best = { blob, quality: mid, canvas }; lo = mid; }
     else { hi = mid; }
   }
+  // Try the minimum quality floor — still within safe color range
   if (!best) {
-    const fb = await toBlob(canvas, 'image/jpeg', 0.03);
-    if (fb.size <= targetBytes) best = { blob: fb, quality: 0.03, canvas };
+    const fb = await toBlob(canvas, 'image/jpeg', MIN_JPEG_QUALITY);
+    if (fb.size <= targetBytes) best = { blob: fb, quality: MIN_JPEG_QUALITY, canvas };
   }
   return best;
 }
@@ -1024,8 +986,7 @@ async function compressPngDownscale(img, targetBytes, onProgress, originalFile) 
   let scale = 1.0;
   for (let i = 0; i < 14; i++) {
     onProgress(10 + (i / 14) * 75);
-    // Use raw blob so ICC is bypassed
-    const canvas = await canvasFrom(originalFile || img, scale);
+    const canvas = canvasFrom(img, scale);
     const blob   = await toBlob(canvas, 'image/png');
     if (blob.size <= targetBytes) return { blob, type: 'png', scale, width: canvas.width, height: canvas.height };
     scale *= 0.78;
@@ -1094,8 +1055,8 @@ async function runCompression(file, img) {
         (outcome.scale < 0.999 ? ` · resized to ${outcome.width}×${outcome.height}` : '')
       : '';
   } else {
-    // PNG — check transparency using raw file blob (ICC-safe)
-    const probe = await canvasFrom(file, 1.0);
+    // PNG — check transparency
+    const probe = canvasFrom(img, 1.0);
     const alpha = hasTransparency(probe);
     if (!alpha) {
       // Safe to convert to JPEG — PNG has no original JPEG bytes so no file passed
