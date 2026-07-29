@@ -915,21 +915,47 @@ async function handleFile(file) {
 
 // ── Canvas helpers ───────────────────────────────────────────
 
-// createImageBitmap with colorSpaceConversion:'none' prevents Chrome Android
-// from remapping wide-gamut (P3/AdobeRGB) camera photos into sRGB on draw,
-// which is what causes the washed-out / wrong color shift on mobile.
-async function canvasFrom(img, scale) {
-  const w = Math.max(1, Math.round(img.naturalWidth  * scale));
-  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+// Root cause for mobile camera photos: Chrome Android applies the embedded
+// ICC color profile when decoding into an <img> element. By the time you call
+// drawImage(img, ...) the pixels are already tone-mapped. colorSpaceConversion:'none'
+// is ignored in this path. The fix: pass the raw File blob directly to
+// createImageBitmap — it never goes through the ICC decode pipeline.
+async function canvasFrom(source, scale) {
+  // source can be a File/Blob (preferred — bypasses ICC) or an HTMLImageElement (fallback)
+  const isBlob = source instanceof Blob;
+
+  // We need natural dimensions. For a Blob we don't have them yet, so get them
+  // from a quick createImageBitmap call (no color conversion) just for sizing.
+  let naturalW, naturalH;
+  if (isBlob) {
+    const probe = await createImageBitmap(source, { colorSpaceConversion: 'none' });
+    naturalW = probe.width;
+    naturalH = probe.height;
+    probe.close();
+  } else {
+    naturalW = source.naturalWidth;
+    naturalH = source.naturalHeight;
+  }
+
+  const w = Math.max(1, Math.round(naturalW * scale));
+  const h = Math.max(1, Math.round(naturalH * scale));
   const c = document.createElement('canvas');
   c.width  = w;
   c.height = h;
-  const ctx = c.getContext('2d', { colorSpace: 'srgb', willReadFrequently: false });
+
+  // Use display-p3 canvas to hold wide-gamut values without clipping
+  const colorSpace = (function() {
+    try {
+      const t = document.createElement('canvas');
+      const x = t.getContext('2d', { colorSpace: 'display-p3' });
+      return (x && x.getContextAttributes().colorSpace === 'display-p3') ? 'display-p3' : 'srgb';
+    } catch(_) { return 'srgb'; }
+  })();
+  const ctx = c.getContext('2d', { colorSpace, willReadFrequently: false });
+
   try {
-    // Ask the browser NOT to do any color space conversion while blitting.
-    // Supported in Chrome 90+ (including Chrome Android). Falls back gracefully.
-    const bmp = await createImageBitmap(img, {
-      colorSpaceConversion: 'none',
+    const bmp = await createImageBitmap(source, {
+      colorSpaceConversion: 'none',  // no ICC remapping
       resizeWidth: w,
       resizeHeight: h,
       resizeQuality: 'high'
@@ -937,8 +963,8 @@ async function canvasFrom(img, scale) {
     ctx.drawImage(bmp, 0, 0, w, h);
     bmp.close();
   } catch (_) {
-    // Fallback for browsers that don't support the options above
-    ctx.drawImage(img, 0, 0, w, h);
+    // Last-resort fallback
+    ctx.drawImage(isBlob ? await createImageBitmap(source) : source, 0, 0, w, h);
   }
   return c;
 }
@@ -958,8 +984,15 @@ function hasTransparency(canvas) {
 }
 
 // ── Compression engine ───────────────────────────────────────
-async function bestJpegAtScale(img, scale, targetBytes) {
-  const canvas = await canvasFrom(img, scale);
+
+async function bestJpegAtScale(img, scale, targetBytes, originalFile) {
+  // At scale=1.0, try handing back the original bytes first
+  if (scale >= 0.999 && originalFile && originalFile.size <= targetBytes) {
+    return { blob: originalFile, quality: 1.0, canvas: { width: img.naturalWidth, height: img.naturalHeight } };
+  }
+  // Pass the raw file blob to canvasFrom so ICC profile is never applied
+  const source = originalFile || img;
+  const canvas = await canvasFrom(source, scale);
   let lo = 0.03, hi = 0.95, best = null;
   for (let i = 0; i < 9; i++) {
     const mid  = (lo + hi) / 2;
@@ -974,12 +1007,12 @@ async function bestJpegAtScale(img, scale, targetBytes) {
   return best;
 }
 
-async function compressJpeg(img, targetBytes, onProgress) {
+async function compressJpeg(img, targetBytes, onProgress, originalFile) {
   let scale = 1.0;
   const steps = 14;
   for (let i = 0; i < steps; i++) {
     onProgress(10 + (i / steps) * 75);
-    const result = await bestJpegAtScale(img, scale, targetBytes);
+    const result = await bestJpegAtScale(img, scale, targetBytes, scale >= 0.999 ? originalFile : null);
     if (result) return { blob: result.blob, type: 'jpeg', scale, quality: result.quality, width: result.canvas.width, height: result.canvas.height };
     scale *= 0.82;
     if (Math.round(img.naturalWidth * scale) < 16) break;
@@ -987,11 +1020,12 @@ async function compressJpeg(img, targetBytes, onProgress) {
   return null;
 }
 
-async function compressPngDownscale(img, targetBytes, onProgress) {
+async function compressPngDownscale(img, targetBytes, onProgress, originalFile) {
   let scale = 1.0;
   for (let i = 0; i < 14; i++) {
     onProgress(10 + (i / 14) * 75);
-    const canvas = await canvasFrom(img, scale);
+    // Use raw blob so ICC is bypassed
+    const canvas = await canvasFrom(originalFile || img, scale);
     const blob   = await toBlob(canvas, 'image/png');
     if (blob.size <= targetBytes) return { blob, type: 'png', scale, width: canvas.width, height: canvas.height };
     scale *= 0.78;
@@ -1054,25 +1088,25 @@ async function runCompression(file, img) {
   let methodText = '';
 
   if (file.type === 'image/jpeg') {
-    outcome    = await compressJpeg(img, targetBytes, onProgress);
+    outcome    = await compressJpeg(img, targetBytes, onProgress, file);
     methodText = outcome
       ? `JPEG · quality ${(outcome.quality * 100).toFixed(0)}%` +
         (outcome.scale < 0.999 ? ` · resized to ${outcome.width}×${outcome.height}` : '')
       : '';
   } else {
-    // PNG — check transparency
-    const probe = await canvasFrom(img, 1.0);
+    // PNG — check transparency using raw file blob (ICC-safe)
+    const probe = await canvasFrom(file, 1.0);
     const alpha = hasTransparency(probe);
     if (!alpha) {
-      // Safe to convert to JPEG
-      outcome    = await compressJpeg(img, targetBytes, onProgress);
+      // Safe to convert to JPEG — PNG has no original JPEG bytes so no file passed
+      outcome    = await compressJpeg(img, targetBytes, onProgress, null);
       methodText = outcome
         ? `PNG → JPEG · quality ${(outcome.quality * 100).toFixed(0)}%` +
           (outcome.scale < 0.999 ? ` · resized to ${outcome.width}×${outcome.height}` : '')
         : '';
     } else {
       // Must stay PNG — downscale only
-      const pngRes = await compressPngDownscale(img, targetBytes, onProgress);
+      const pngRes = await compressPngDownscale(img, targetBytes, onProgress, file);
       if (pngRes) {
         outcome    = { blob: pngRes.blob, type: 'png', width: pngRes.width, height: pngRes.height };
         methodText = `PNG (transparency preserved) · resized to ${pngRes.width}×${pngRes.height}`;
