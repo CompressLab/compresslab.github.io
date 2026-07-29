@@ -41,6 +41,9 @@ body {
   padding: 40px 20px 80px;
   -webkit-font-smoothing: antialiased;
 }
+@media (max-width: 480px) {
+  body { padding: 24px 16px 60px; }
+}
 
 /* subtle grid overlay */
 body::before {
@@ -110,6 +113,13 @@ body::after {
   padding: 4px 12px 4px 8px;
   margin-bottom: 18px;
 }
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.badges .badge { margin-bottom: 0; }
 .badge-dot {
   width: 6px; height: 6px;
   border-radius: 50%;
@@ -150,6 +160,9 @@ h1 em { font-style: normal; color: var(--cyan); }
   margin-bottom: 20px;
   box-shadow: var(--shadow);
 }
+@media (max-width: 480px) {
+  .card { padding: 20px 16px; }
+}
 .card-title {
   font-size: 11px;
   font-family: 'JetBrains Mono', monospace;
@@ -188,7 +201,11 @@ select {
   border-radius: var(--radius-sm);
   cursor: pointer;
   min-width: 160px;
+  width: 100%;
   transition: border-color .15s;
+}
+@media (min-width: 481px) {
+  select { width: auto; }
 }
 select:hover { border-color: var(--cyan); }
 select:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
@@ -266,6 +283,9 @@ input[type=file] { display: none; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (max-width: 480px) {
+  .stat-value { font-size: 15px; }
 }
 .stat-value.good { color: var(--green); }
 .stat-value.warn { color: var(--orange); }
@@ -375,6 +395,10 @@ input[type=file] { display: none; }
 
 /* ── Action buttons ────────────────────────────────────── */
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .actions { flex-direction: column; }
+  .actions button { width: 100%; justify-content: center; }
+}
 button {
   font-family: 'Inter', sans-serif;
   font-size: 14px;
@@ -409,6 +433,9 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+@media (max-width: 860px) {
+  .sidebar { position: static; top: auto; }
 }
 .sidebar-card {
   background: var(--surface);
@@ -494,6 +521,71 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
   color: var(--text2);
 }
 
+/* ── Mobile banner ─────────────────────────────────────── */
+.mobile-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  margin: 16px 0 20px;
+  max-width: 640px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  background: linear-gradient(90deg,
+    rgba(74,222,128,.08) 0%,
+    rgba(78,201,219,.12) 40%,
+    rgba(167,139,250,.10) 70%,
+    rgba(74,222,128,.08) 100%);
+  border: 1px solid rgba(74,222,128,.25);
+  /* animated shimmer border */
+  background-size: 200% 100%;
+  animation: bannerShimmer 3s linear infinite;
+}
+@keyframes bannerShimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+/* left + right fade masks */
+.mobile-banner::before,
+.mobile-banner::after {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 40px;
+  z-index: 2;
+  pointer-events: none;
+}
+.mobile-banner::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--bg), transparent);
+}
+.mobile-banner::after {
+  right: 0;
+  background: linear-gradient(270deg, var(--bg), transparent);
+}
+.mobile-banner-track {
+  display: flex;
+  gap: 60px;
+  white-space: nowrap;
+  animation: bannerScroll 12s linear infinite;
+  padding: 0 16px;
+}
+.mobile-banner-track span {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  letter-spacing: .06em;
+  color: var(--green);
+  flex-shrink: 0;
+}
+@keyframes bannerScroll {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(calc(-50% - 30px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-banner-track { animation: none; }
+  .mobile-banner       { animation: none; }
+}
+
 /* hidden utility */
 .hidden { display: none !important; }
 </style>
@@ -509,7 +601,13 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
       <span class="badge-dot"></span>
       100% local &mdash; your photos never leave this device
     </div>
-    <h1>Compress your <em>images</em><br>instantly</h1>
+    <h1>Compress your <em>images</em> instantly</h1>
+    <div class="mobile-banner" aria-label="Now available on mobile">
+      <div class="mobile-banner-track">
+        <span>📱 Now you can compress your photos on mobile too</span>
+        <span aria-hidden="true">📱 Now you can compress your photos on mobile too</span>
+      </div>
+    </div>
     <p class="tagline">Drop in a JPEG or PNG, pick your target size, and get a compressed copy — all inside your browser. No uploads, no accounts, no limits.</p>
   </header>
 
@@ -538,8 +636,8 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
           <div class="dropzone" id="dropzone" tabindex="0" role="button"
                aria-label="Drop an image here or click to choose a file">
             <div class="drop-icon" aria-hidden="true">🖼️</div>
-            <div class="drop-title">Drop image here</div>
-            <div class="drop-hint">or click to browse your files</div>
+            <div class="drop-title" id="dropTitle">Drop image here</div>
+            <div class="drop-hint" id="dropHint">or click to browse your files</div>
             <div class="drop-types">JPEG &nbsp;·&nbsp; PNG</div>
             <div class="drop-file-name hidden" id="dropFileName"></div>
             <input type="file" id="fileInput" accept="image/jpeg,image/png" aria-hidden="true">
@@ -708,6 +806,12 @@ let currentFile = null;
 let currentImg  = null;
 let resultBlob  = null;
 let resultName  = 'compressed.jpg';
+
+// ── Touch device: swap drop zone copy ───────────────────────
+if (window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+  document.getElementById('dropTitle').textContent = 'Tap to choose a photo';
+  document.getElementById('dropHint').textContent  = 'JPEG or PNG from your camera roll or files';
+}
 
 // ── Helpers ─────────────────────────────────────────────────
 function fmtKB(bytes) {
