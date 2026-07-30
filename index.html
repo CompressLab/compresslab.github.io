@@ -586,6 +586,25 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
   .mobile-banner       { animation: none; }
 }
 
+/* ── Recompress sub-section ────────────────────────────────── */
+.recompress-section { margin-top: 24px; }
+.recompress-divider {
+  height: 1px;
+  background: var(--border);
+  margin-bottom: 18px;
+}
+.recompress-label {
+  font-size: 13px;
+  color: var(--text2);
+  margin-bottom: 14px;
+}
+.recompress-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 /* hidden utility */
 .hidden { display: none !important; }
 </style>
@@ -594,6 +613,13 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 <canvas id="bgFx" aria-hidden="true"></canvas>
 <div id="cursorGlow" aria-hidden="true"></div>
 <div class="wrap">
+
+  <!-- ── Nav ── -->
+  <nav style="display:flex;align-items:center;gap:8px;margin-bottom:36px;position:relative;z-index:1;">
+    <a href="index.html" style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--cyan);background:var(--cyan-dim);border:1px solid rgba(78,201,219,.25);border-radius:6px;padding:7px 14px;text-decoration:none;">Single image</a>
+    <span style="color:var(--border2);font-size:18px;">|</span>
+    <a href="bulk.html" style="font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text2);border:1px solid transparent;border-radius:6px;padding:7px 14px;text-decoration:none;transition:color .15s,border-color .15s;" onmouseover="this.style.color='var(--text)';this.style.borderColor='var(--border2)'" onmouseout="this.style.color='var(--text2)';this.style.borderColor='transparent'">⟶ Bulk compressor</a>
+  </nav>
 
   <!-- ── Header ── -->
   <header class="header">
@@ -604,7 +630,7 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
     <h1>Compress your <em>images</em> instantly</h1>
     <div class="mobile-banner" aria-label="Now available on mobile">
       <div class="mobile-banner-track">
-        <span>📱 Now you can compress your photos on mobile too</span>
+        <span>📱 Now you can compress your photos right from your mobile device.</span>
         <span aria-hidden="true">📱 Now you can compress your photos on mobile too</span>
       </div>
     </div>
@@ -615,7 +641,104 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
     <!-- ── Main column ── -->
     <div class="main-col">
-      <div class="card">
+
+      <!-- Results card — hidden until a file is loaded, sits above settings -->
+      <div class="card hidden" id="resultsCard">
+        <p class="card-title">Compression Result</p>
+
+        <!-- 1. Stats -->
+        <div class="stats hidden" id="statsRow">
+          <div class="stat">
+            <div class="stat-label">Original</div>
+            <div class="stat-value muted" id="statOrig">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Target</div>
+            <div class="stat-value muted" id="statTarget">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Result</div>
+            <div class="stat-value muted" id="statResult">—</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Saved</div>
+            <div class="stat-value muted" id="statSaved">—</div>
+          </div>
+        </div>
+
+        <!-- 2. Progress bar -->
+        <div class="progress-wrap hidden" id="progressWrap">
+          <div class="progress-header">
+            <span class="progress-label" id="progressLabel">Compressing…</span>
+            <span class="progress-pct" id="progressPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+        </div>
+
+        <!-- 3. Before / After previews -->
+        <div class="previews hidden" id="previews">
+          <div class="preview-card">
+            <div class="preview-img-wrap">
+              <span class="preview-tag">Before</span>
+              <img id="origImg" alt="Original image preview">
+            </div>
+            <div class="preview-meta">
+              <span class="preview-meta-name">Original</span>
+              <span class="preview-meta-dims" id="origDims">—</span>
+            </div>
+          </div>
+          <div class="preview-card">
+            <div class="preview-img-wrap">
+              <span class="preview-tag">After</span>
+              <img id="resultImg" alt="Compressed image preview">
+            </div>
+            <div class="preview-meta">
+              <span class="preview-meta-name">Compressed</span>
+              <span class="preview-meta-dims" id="resultDims">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Status message -->
+        <div class="status-msg hidden" id="statusMsg" role="status" aria-live="polite"></div>
+
+        <!-- 5. Download + Start over -->
+        <div class="actions hidden" id="actions">
+          <button class="primary" id="downloadBtn" disabled>
+            ⬇ Download compressed image
+          </button>
+          <button id="resetBtn">
+            ✕ Start over
+          </button>
+        </div>
+
+        <!-- 6. Recompress sub-section -->
+        <div class="recompress-section hidden" id="recompressSection">
+          <div class="recompress-divider"></div>
+          <p class="recompress-label">Wish to compress the same file?</p>
+          <div class="recompress-row">
+            <div class="field">
+              <label for="recompressTarget">New target file size</label>
+              <select id="recompressTarget">
+                <option value="500">Under 500 KB</option>
+                <option value="200">Under 200 KB</option>
+                <option value="150">Under 150 KB</option>
+                <option value="100" selected>Under 100 KB</option>
+                <option value="50">Under 50 KB</option>
+                <option value="20">Under 20 KB</option>
+              </select>
+            </div>
+            <button id="recompressBtn" disabled>
+              ↺ Recompress
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings & Upload card — always visible -->
+      <div class="card" id="settingsCard">
         <p class="card-title">Settings &amp; Upload</p>
 
         <div class="controls">
@@ -643,77 +766,6 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
             <input type="file" id="fileInput" accept="image/jpeg,image/png" aria-hidden="true">
           </div>
         </div>
-
-        <!-- Stats (hidden until a file is loaded) -->
-        <div class="stats hidden" id="statsRow">
-          <div class="stat">
-            <div class="stat-label">Original</div>
-            <div class="stat-value muted" id="statOrig">—</div>
-          </div>
-          <div class="stat">
-            <div class="stat-label">Target</div>
-            <div class="stat-value muted" id="statTarget">—</div>
-          </div>
-          <div class="stat">
-            <div class="stat-label">Result</div>
-            <div class="stat-value muted" id="statResult">—</div>
-          </div>
-          <div class="stat">
-            <div class="stat-label">Saved</div>
-            <div class="stat-value muted" id="statSaved">—</div>
-          </div>
-        </div>
-
-        <!-- Progress bar (hidden until compression starts) -->
-        <div class="progress-wrap hidden" id="progressWrap">
-          <div class="progress-header">
-            <span class="progress-label" id="progressLabel">Compressing…</span>
-            <span class="progress-pct" id="progressPct">0%</span>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill" id="progressFill"></div>
-          </div>
-        </div>
-
-        <!-- Before / After previews -->
-        <div class="previews hidden" id="previews">
-          <div class="preview-card">
-            <div class="preview-img-wrap">
-              <span class="preview-tag">Before</span>
-              <img id="origImg" alt="Original image preview">
-            </div>
-            <div class="preview-meta">
-              <span class="preview-meta-name">Original</span>
-              <span class="preview-meta-dims" id="origDims">—</span>
-            </div>
-          </div>
-          <div class="preview-card">
-            <div class="preview-img-wrap">
-              <span class="preview-tag">After</span>
-              <img id="resultImg" alt="Compressed image preview">
-            </div>
-            <div class="preview-meta">
-              <span class="preview-meta-name">Compressed</span>
-              <span class="preview-meta-dims" id="resultDims">—</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Method detail (shown after compression) -->
-        <div class="status-msg hidden" id="statusMsg" role="status" aria-live="polite"></div>
-
-        <!-- Action buttons -->
-        <div class="actions hidden" id="actions">
-          <button class="primary" id="downloadBtn" disabled>
-            ⬇ Download compressed image
-          </button>
-          <button id="recompressBtn" disabled>
-            ↺ Change target &amp; recompress
-          </button>
-          <button id="resetBtn">
-            ✕ Start over
-          </button>
-        </div>
       </div>
 
       <!-- Footer note -->
@@ -734,28 +786,28 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
           <div class="step-num" id="sn1">1</div>
           <div class="step-body">
             <b>Pick a target size</b>
-            <p>Choose the maximum file size you want — e.g. "Under 100 KB" for emails or web uploads.</p>
+            <p>Choose how small you want the file in the Settings card — e.g. "Under 100 KB" for emails or web uploads.</p>
           </div>
         </div>
         <div class="step">
           <div class="step-num" id="sn2">2</div>
           <div class="step-body">
-            <b>Add your photo</b>
-            <p>Drag &amp; drop a JPEG or PNG into the box, or click it to open your file browser.</p>
+            <b>Drop or choose your photo</b>
+            <p>Drag a JPEG or PNG into the drop zone, or tap it to pick one from your device.</p>
           </div>
         </div>
         <div class="step">
           <div class="step-num" id="sn3">3</div>
           <div class="step-body">
-            <b>Watch it compress</b>
-            <p>The tool automatically finds the best quality-to-size balance and shows you a before/after preview.</p>
+            <b>Review the result</b>
+            <p>The Compression Result card appears above with a before/after preview, file size stats, and a status summary.</p>
           </div>
         </div>
         <div class="step">
           <div class="step-num" id="sn4">4</div>
           <div class="step-body">
-            <b>Download &amp; done</b>
-            <p>Click "Download compressed image" to save your smaller file. Need it even smaller? Change the target and hit recompress.</p>
+            <b>Download or recompress</b>
+            <p>Hit "Download compressed image" to save it. Want a different size? Use "Wish to compress the same file?" to pick a new target and recompress without re-uploading.</p>
           </div>
         </div>
       </div>
@@ -800,6 +852,8 @@ const actions       = document.getElementById('actions');
 const downloadBtn   = document.getElementById('downloadBtn');
 const recompressBtn = document.getElementById('recompressBtn');
 const resetBtn      = document.getElementById('resetBtn');
+const recompressSection = document.getElementById('recompressSection');
+const recompressTarget  = document.getElementById('recompressTarget');
 const sn1 = document.getElementById('sn1');
 const sn2 = document.getElementById('sn2');
 
@@ -823,6 +877,8 @@ function fmtKB(bytes) {
 
 function show(el)  { el.classList.remove('hidden'); }
 function hide(el)  { el.classList.add('hidden'); }
+
+const resultsCard = document.getElementById('resultsCard');
 
 function setProgress(pct, state = 'active') {
   const clamped = Math.min(100, Math.max(0, pct));
@@ -866,7 +922,9 @@ fileInput.addEventListener('change', e => {
 resetBtn.addEventListener('click', () => {
   fileInput.value = '';
   currentFile = currentImg = resultBlob = null;
+  hide(resultsCard);
   hide(statsRow); hide(progressWrap); hide(previews); hide(statusMsg); hide(actions);
+  hide(recompressSection);
   hide(dropFileName);
   downloadBtn.disabled = true;
   recompressBtn.disabled = true;
@@ -874,7 +932,11 @@ resetBtn.addEventListener('click', () => {
 });
 
 recompressBtn.addEventListener('click', () => {
-  if (currentFile && currentImg) runCompression(currentFile, currentImg);
+  if (currentFile && currentImg) {
+    // Sync the recompress target back to the main select so stats show correctly
+    targetSelect.value = recompressTarget.value;
+    runCompression(currentFile, currentImg);
+  }
 });
 
 downloadBtn.addEventListener('click', () => {
@@ -908,6 +970,7 @@ async function handleFile(file) {
   const img = await loadImage(file);
   origImg.src = img.src;
   origDims.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
+  show(resultsCard);
   show(previews);
 
   currentFile = file;
@@ -1003,6 +1066,7 @@ async function runCompression(file, img) {
   // Reset UI
   hide(statusMsg);
   hide(actions);
+  hide(recompressSection);
   downloadBtn.disabled   = true;
   recompressBtn.disabled = true;
 
@@ -1040,6 +1104,7 @@ async function runCompression(file, img) {
     progressLabel.textContent = 'Already under target';
     setStatus('This image is already under the target size — no compression needed.', 'success');
     show(actions);
+    show(recompressSection);
     downloadBtn.disabled   = false;
     recompressBtn.disabled = false;
     return;
@@ -1085,6 +1150,7 @@ async function runCompression(file, img) {
       'error'
     );
     show(actions);
+    show(recompressSection);
     recompressBtn.disabled = false;
     return;
   }
@@ -1116,6 +1182,7 @@ async function runCompression(file, img) {
   );
 
   show(actions);
+  show(recompressSection);
   downloadBtn.disabled   = false;
   recompressBtn.disabled = false;
 }
