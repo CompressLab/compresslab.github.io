@@ -484,6 +484,65 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .privacy-text { font-size: 12px; color: var(--text2); line-height: 1.55; }
 .privacy-text b { color: var(--cyan); }
 
+/* ── MA Labs signature ─────────────────────────────────────── */
+.ma-signature {
+  margin-top: 48px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  position: relative;
+}
+.ma-eyebrow {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+.ma-name {
+  font-family: 'Inter', sans-serif;
+  font-size: clamp(28px, 5vw, 42px);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1;
+  background: linear-gradient(135deg, #4ec9db 0%, #a78bfa 45%, #ff7043 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  position: relative;
+}
+.ma-name::after {
+  content: 'MA LABS';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, #4ec9db 0%, #a78bfa 45%, #ff7043 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  filter: blur(18px);
+  opacity: .5;
+  z-index: -1;
+}
+.ma-glow-bar {
+  width: 120px;
+  height: 2px;
+  border-radius: 100px;
+  background: linear-gradient(90deg, transparent, var(--cyan), var(--violet), var(--orange), transparent);
+  animation: glowBar 3s ease-in-out infinite alternate;
+}
+@keyframes glowBar {
+  0%   { opacity: .5; transform: scaleX(.7); }
+  100% { opacity: 1;  transform: scaleX(1.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ma-glow-bar { animation: none; }
+  .ma-name::after { display: none; }
+}
+
 .hidden { display: none !important; }
 </style>
 </head>
@@ -643,6 +702,13 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
   <p class="footer">
     JPEGs are compressed by binary-searching the optimal quality level, then downscaling if needed. PNGs without transparency are converted to JPEG. PNGs with transparency are kept as PNG and downscaled. A minimum quality floor of 0.15 is enforced to prevent colour loss on mobile browsers.
   </p>
+
+  <!-- MA Labs signature -->
+  <div class="ma-signature">
+    <span class="ma-eyebrow">Designed &amp; Engineered by</span>
+    <span class="ma-name">MA LABS</span>
+    <div class="ma-glow-bar"></div>
+  </div>
 
 </div>
 
